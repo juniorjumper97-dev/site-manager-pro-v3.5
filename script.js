@@ -12,7 +12,7 @@ window.onload = function() {
     renderAccounts(); updateMatDropdown(); renderInventory();
 };
 
-// UI Functions
+// Tabs
 function switchTab(id) {
     document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
     document.querySelectorAll('.nav-item').forEach(l => l.classList.remove('active'));
@@ -28,20 +28,23 @@ function toggleTheme() {
     localStorage.setItem('theme', newTheme);
 }
 
-function toggleCalc(id) {
-    const el = document.getElementById(id);
-    const isVisible = el.style.display === 'block';
-    document.querySelectorAll('.calc-box').forEach(b => b.style.display = 'none');
-    el.style.display = isVisible ? 'none' : 'block';
+// Modal System
+function showModal(msg, confirmCallback) {
+    document.getElementById('modal-msg').innerText = msg;
+    document.getElementById('custom-modal').style.display = 'flex';
+    document.getElementById('modal-confirm-btn').onclick = function() {
+        confirmCallback();
+        closeModal();
+    };
 }
+function closeModal() { document.getElementById('custom-modal').style.display = 'none'; }
 
-// Account Functions
+// Accounts Logic
 function showInput(type) {
     currentType = type;
     document.getElementById('input-form').style.display = 'block';
     ['inc','lbr','use'].forEach(id => document.getElementById('toggle-'+id).classList.remove('active'));
     document.getElementById('toggle-' + (type==='income'?'inc':type==='worker'?'lbr':'use')).classList.add('active');
-    
     const descInput = document.getElementById('entry-desc');
     if(type === 'income') descInput.placeholder = "ဝင်ငွေအကြောင်းအရာ";
     else if(type === 'worker') descInput.placeholder = "အလုပ်သမားအမည်";
@@ -80,31 +83,15 @@ function renderAccounts() {
 
 function delEntry(idx) { accounts.splice(idx, 1); localStorage.setItem('siteData', JSON.stringify(accounts)); renderAccounts(); }
 
-// Modal ထိန်းချုပ်မည့် Function များ
-function showModal(msg, confirmCallback) {
-    document.getElementById('modal-msg').innerText = msg;
-    document.getElementById('custom-modal').style.display = 'flex';
-    document.getElementById('modal-confirm-btn').onclick = function() {
-        confirmCallback();
-        closeModal();
-    };
-}
-
-function closeModal() {
-    document.getElementById('custom-modal').style.display = 'none';
-}
-
-// Clear Account Data Function အသစ် (ရုပ်မဆိုးတော့ဘူး)
 function clearAccountData() {
     showModal("Account စာရင်းများကိုသာ ဖျက်ပါမည်။ သေချာပါသလား?", function() {
         accounts = [];
         localStorage.setItem('siteData', JSON.stringify(accounts));
         renderAccounts();
-        // အောင်မြင်ကြောင်းကိုလည်း လှလှလေးပြချင်ရင် နောက်ထပ် Modal တစ်ခုသုံးလို့ရပါတယ်။
     });
 }
 
-// Store Functions
+// Inventory Logic
 function setStockType(type) {
     stockType = type;
     document.getElementById('toggle-stock-in').classList.toggle('active', type === 'IN');
@@ -125,7 +112,7 @@ function renderInventory() {
     document.getElementById('inventory-cards').innerHTML = materials.map(m => {
         let inQ = stockTrans.filter(t => t.material === m.name && t.type === 'IN').reduce((a,b)=>a+b.qty,0);
         let outQ = stockTrans.filter(t => t.material === m.name && t.type === 'OUT').reduce((a,b)=>a+b.qty,0);
-        return `<div class="mini-card"><h4>${m.name}</h4><div>${inQ-outQ} <small>${m.unit}</small></div></div>`;
+        return `<div class="mini-card" style="flex:unset; width:calc(100%-10px)"><h4>${m.name}</h4><div>${inQ-outQ} <small>${m.unit}</small></div></div>`;
     }).join('');
     let hH = "", mH = "";
     stockTrans.forEach((t, i) => hH += `<tr><td>${t.date.slice(5)}</td><td>${t.material}</td><td>${t.qty}</td><td>${t.type}</td><td><button onclick="delStock(${i})" style="color:red;background:none;border:none;">✕</button></td></tr>`);
@@ -153,7 +140,14 @@ function addMaterial() {
 function delStock(i) { stockTrans.splice(i,1); localStorage.setItem('storeTrans', JSON.stringify(stockTrans)); renderInventory(); }
 function delMat(i) { materials.splice(i,1); localStorage.setItem('storeMaterials', JSON.stringify(materials)); updateMatDropdown(); renderInventory(); }
 
-// Calculator Logic
+// Calc Functions
+function toggleCalc(id) {
+    const el = document.getElementById(id);
+    const isVisible = el.style.display === 'block';
+    document.querySelectorAll('.calc-box').forEach(b => b.style.display = 'none');
+    el.style.display = isVisible ? 'none' : 'block';
+}
+
 function runConcrete() {
     const r = document.getElementById('con-ratio').value;
     const v = document.getElementById('c-v').value;
@@ -177,27 +171,35 @@ function runTimber() {
     document.getElementById('res-timber').innerText = `သစ်တန်: ${tons.toFixed(4)} Tons`;
 }
 
-// Excel & Backup Logic
-async function exportAndUpload() {
-    const siteName = document.getElementById('site-name').value || "SiteReport";
-    const wb = XLSX.utils.book_new();
-    
-    // Convert arrays to sheets
-    const wsAcc = XLSX.utils.json_to_sheet(accounts);
-    XLSX.utils.book_append_sheet(wb, wsAcc, "Accounts");
-    
-    const invData = materials.map(m => {
-        let inQ = stockTrans.filter(t => t.material === m.name && t.type === 'IN').reduce((a,b)=>a+b.qty,0);
-        let outQ = stockTrans.filter(t => t.material === m.name && t.type === 'OUT').reduce((a,b)=>a+b.qty,0);
-        return { "Item": m.name, "Balance": inQ - outQ, "Unit": m.unit };
-    });
-    const wsInv = XLSX.utils.json_to_sheet(invData);
-    XLSX.utils.book_append_sheet(wb, wsInv, "Inventory");
+// --- EXPORT TO LOCAL (FIXED) ---
+function exportAndUpload() {
+    if (accounts.length === 0 && stockTrans.length === 0) {
+        showModal("ထုတ်ယူရန် စာရင်းမရှိသေးပါ။", function(){});
+        return;
+    }
 
-    XLSX.writeFile(wb, `${siteName}.xlsx`);
+    try {
+        const siteName = document.getElementById('site-name').value || "ProjectReport";
+        const wb = XLSX.utils.book_new();
 
-    // GitHub Backup (Optional - Needs Token)
-    console.log("Saving backup to background...");
+        // Account Sheet
+        const wsAcc = XLSX.utils.json_to_sheet(accounts);
+        XLSX.utils.book_append_sheet(wb, wsAcc, "Accounts_List");
+
+        // Inventory Sheet
+        const inv = materials.map(m => {
+            let inQ = stockTrans.filter(t => t.material === m.name && t.type === 'IN').reduce((a,b)=>a+b.qty,0);
+            let outQ = stockTrans.filter(t => t.material === m.name && t.type === 'OUT').reduce((a,b)=>a+b.qty,0);
+            return { "ပစ္စည်း": m.name, "လက်ကျန်": inQ - outQ, "ယူနစ်": m.unit };
+        });
+        const wsInv = XLSX.utils.json_to_sheet(inv);
+        XLSX.utils.book_append_sheet(wb, wsInv, "Inventory_Status");
+
+        // File Save
+        XLSX.writeFile(wb, `${siteName}_Report.xlsx`);
+    } catch (e) {
+        alert("Excel ထုတ်ရာတွင် Error တက်နေပါသည်။ အင်တာနက်ဖွင့်ထားရန် လိုအပ်နိုင်ပါသည်။");
+    }
 }
 
 function saveSiteName() { localStorage.setItem('savedSiteName', document.getElementById('site-name').value); }
